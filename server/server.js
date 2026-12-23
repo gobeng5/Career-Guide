@@ -42,9 +42,12 @@ const upload = multer({
 // Helper to retrieve API key & model from request or environment
 function getDeepSeekConfig(req) {
   const apiKey = req.headers['x-deepseek-api-key'] || req.body?.apiKey || process.env.DEEPSEEK_API_KEY;
-  const model = req.headers['x-deepseek-model'] || req.body?.model || 'deepseek-chat';
+  const model = req.headers['x-deepseek-model'] || req.body?.model || 'deepseek-v4-flash';
   return { apiKey: apiKey?.trim() || null, model };
 }
+
+const AI_FAILED = 'The AI service didn’t respond, so this is a basic built-in result.';
+const NO_KEY = 'AI isn’t set up on this server, so this is a basic built-in result.';
 
 // Authentication mock/in-memory store
 const registeredUsers = [
@@ -134,7 +137,7 @@ app.post('/api/verify-deepseek', async (req, res) => {
 
     const test = await callDeepSeek({
       apiKey: key,
-      model: model || 'deepseek-chat',
+      model: model || 'deepseek-v4-flash',
       messages: [{ role: 'user', content: 'Reply with the word "pong"' }],
       temperature: 0.1
     });
@@ -243,7 +246,7 @@ app.post('/api/score-resume', async (req, res) => {
 
     // Offline rule engine fallback
     const result = scoreResume(resumeText, jobDescriptionText || '');
-    res.json({ ...result, engine: 'Built-in XYZ Engine' });
+    res.json({ ...result, engine: 'Built-in XYZ Engine', notice: apiKey ? AI_FAILED : NO_KEY });
   } catch (error) {
     console.error('Scoring error:', error);
     res.status(500).json({ error: error.message || 'Scoring calculation failed.' });
@@ -272,7 +275,7 @@ app.post('/api/rewrite-resume', async (req, res) => {
 
     // Offline rule engine fallback
     const result = rewriteResume(resumeText, jobDescriptionText || '', options || {});
-    res.json({ ...result, engine: 'Built-in Engine' });
+    res.json({ ...result, engine: 'Built-in Engine', notice: apiKey ? AI_FAILED : NO_KEY });
   } catch (error) {
     console.error('Rewrite error:', error);
     res.status(500).json({ error: error.message || 'Resume rewriting failed.' });
@@ -301,7 +304,7 @@ app.post('/api/generate-letters', async (req, res) => {
 
     // Offline rule engine fallback
     const result = generateApplicationDocuments(resumeText, jobDescriptionText || '', options || {});
-    res.json({ ...result, engine: 'Built-in Engine' });
+    res.json({ ...result, engine: 'Built-in Engine', notice: apiKey ? AI_FAILED : NO_KEY });
   } catch (error) {
     console.error('Letter generation error:', error);
     res.status(500).json({ error: error.message || 'Document generation failed.' });
@@ -330,7 +333,7 @@ app.post('/api/humanize', async (req, res) => {
 
     // Offline rule engine fallback
     const result = humanizeText(text, mode || 'professional');
-    res.json({ ...result, engine: 'Built-in Humanizer' });
+    res.json({ ...result, engine: 'Built-in Humanizer', notice: apiKey ? AI_FAILED : NO_KEY });
   } catch (error) {
     console.error('Humanize error:', error);
     res.status(500).json({ error: error.message || 'Humanization failed.' });
@@ -359,7 +362,7 @@ app.post('/api/export-docx', async (req, res) => {
 
     const docxBuffer = await createDocxBuffer(typeof title === 'string' ? title : '', content);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename || 'document.docx'}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${String(filename || 'document.docx').replace(/[^\w.-]+/g, '_')}"`);
     res.send(docxBuffer);
   } catch (error) {
     console.error('DOCX export error:', error);

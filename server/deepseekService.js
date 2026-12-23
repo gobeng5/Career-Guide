@@ -1,22 +1,24 @@
 // DeepSeek API Integration Service
 // Endpoint: https://api.deepseek.com/chat/completions
-// Compatible with deepseek-chat (DeepSeek V3) and deepseek-reasoner (DeepSeek R1)
+// Compatible with deepseek-v4-flash (DeepSeek V3) and deepseek-reasoner (DeepSeek R1)
 
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
 
 /**
  * Sends a chat completion prompt to DeepSeek
  */
-export async function callDeepSeek({ apiKey, messages, model = 'deepseek-chat', temperature = 0.7, jsonMode = false }) {
+export async function callDeepSeek({ apiKey, messages, model = 'deepseek-v4-flash', temperature = 0.7, jsonMode = false }) {
   const key = apiKey || process.env.DEEPSEEK_API_KEY;
   if (!key) {
     throw new Error('No DeepSeek API key configured. Provide an API key in the UI settings or .env file.');
   }
 
   const payload = {
-    model: model || 'deepseek-chat',
+    model: model || 'deepseek-v4-flash',
     messages,
-    temperature: model === 'deepseek-reasoner' ? 1.0 : temperature, // reasoner uses default temp
+    temperature,
+    // V4 thinks by default; off keeps replies fast enough for the 60s serverless limit
+    thinking: { type: 'disabled' },
     stream: false
   };
 
@@ -59,7 +61,7 @@ export async function callDeepSeek({ apiKey, messages, model = 'deepseek-chat', 
 /**
  * DeepSeek: Google XYZ Resume Analysis & Bullet Decomposition
  */
-export async function deepseekScoreResume(resumeText, jobDescriptionText, apiKey, model = 'deepseek-chat') {
+export async function deepseekScoreResume(resumeText, jobDescriptionText, apiKey, model = 'deepseek-v4-flash') {
   const systemPrompt = `You are an elite Google Technical Recruiter and Resume Evaluation Specialist.
 Your task is to analyze resumes strictly using Google's XYZ Formula:
 "Accomplished [X] as measured by [Y], by doing [Z]"
@@ -93,7 +95,7 @@ You MUST output strictly a valid JSON object with this exact structure:
         "z": { "present": boolean, "method": string | null, "tools": [string] }
       },
       "missing": [string],
-      "rewrite": string (Full high-impact Google XYZ rewritten version)
+      "rewrite": string (XYZ rewrite using only facts in the original; never invent numbers or tools)
     }
   ],
   "keywords": {
@@ -130,11 +132,12 @@ Extract bullet points, score each strictly against Google XYZ formula, generate 
 /**
  * DeepSeek: Tailored Resume Rewriter for Job Match
  */
-export async function deepseekRewriteResume(resumeText, jobDescriptionText, apiKey, model = 'deepseek-chat') {
+export async function deepseekRewriteResume(resumeText, jobDescriptionText, apiKey, model = 'deepseek-v4-flash') {
   const systemPrompt = `You are a Principal Resume Strategist.
 Tailor the candidate's resume to the target job description:
 1. Every experience bullet point MUST be rewritten in strict Google XYZ format: "Accomplished [X] as measured by [Y], by doing [Z]".
-2. Organically infuse core ATS keywords from the job description into the accomplishments without fabrication.
+2. Never invent numbers, tools, employers or results. If a bullet has no figure, leave the figure out.
+2b. Organically infuse core ATS keywords from the job description into the accomplishments without fabrication.
 3. Formulate a tailored high-impact Professional Summary.
 4. Categorize Technical Skills and Competencies according to the target role.
 
@@ -189,7 +192,7 @@ Tailor the resume to maximize ATS match and rewrite experience into Google XYZ f
 /**
  * DeepSeek: Cover Letter & Formal Application Letter Generator
  */
-export async function deepseekGenerateLetters(resumeText, jobDescriptionText, options = {}, apiKey, model = 'deepseek-chat') {
+export async function deepseekGenerateLetters(resumeText, jobDescriptionText, options = {}, apiKey, model = 'deepseek-v4-flash') {
   const tone = options.tone || 'confident';
   const notGiven = 'not given: take it from the job description or resume, or write around it';
   const applicantName = options.applicantName || notGiven;
@@ -257,7 +260,7 @@ Write both letters following every rule. In "meta", give the real applicant name
 /**
  * DeepSeek: Deep AI Humanizer
  */
-export async function deepseekHumanizeText(text, mode = 'professional', apiKey, model = 'deepseek-chat') {
+export async function deepseekHumanizeText(text, mode = 'professional', apiKey, model = 'deepseek-v4-flash') {
   const systemPrompt = `You are a Master Human Stylist, Anti-AI Detection Specialist, and Literary Editor.
 Your job is to rewrite AI-generated text to make it 100% authentically human and undetectable by AI detectors (GPTZero, Turnitin, Copyleaks).
 

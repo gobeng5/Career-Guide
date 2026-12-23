@@ -16,6 +16,7 @@ export interface FoundJob {
   description: string;
   match: number;
   matchedSkills: string[];
+  role: string;
 }
 
 export interface JobSearchResult {
@@ -40,7 +41,9 @@ const SOURCE_SITES: Record<string, string> = {
   Jobicy: 'https://jobicy.com',
   'Remote OK': 'https://remoteok.com',
   Arbeitnow: 'https://www.arbeitnow.com',
-  Careerjet: 'https://www.careerjet.com'
+  Careerjet: 'https://www.careerjet.com',
+  'We Work Remotely': 'https://weworkremotely.com',
+  'Working Nomads': 'https://www.workingnomads.com'
 };
 
 function postedLabel(iso: string | null) {
@@ -62,6 +65,7 @@ export const FindJobsTab = ({ resumeText, result, onResult, onUseJob, onPrepare 
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remoteOnly, setRemoteOnly] = useState(false);
+  const [role, setRole] = useState('');
 
   useEffect(() => {
     fetch('/api/job-countries')
@@ -85,6 +89,7 @@ export const FindJobsTab = ({ resumeText, result, onResult, onUseJob, onPrepare 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'The job search didn’t finish. Try again in a moment.');
       onResult(data);
+      setRole('');
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -92,7 +97,7 @@ export const FindJobsTab = ({ resumeText, result, onResult, onUseJob, onPrepare 
     }
   };
 
-  const jobs = (result?.jobs || []).filter((j) => !remoteOnly || j.remote);
+  const jobs = (result?.jobs || []).filter((j) => (!remoteOnly || j.remote) && (!role || j.role === role));
   const failed = result?.sources.filter((s) => s.error).map((s) => s.name) || [];
 
   return (
@@ -176,6 +181,14 @@ export const FindJobsTab = ({ resumeText, result, onResult, onUseJob, onPrepare 
             <p className="text-[13.5px] text-muted">
               {jobs.length} {jobs.length === 1 ? 'opening' : 'openings'}, best match first
             </p>
+            <select value={role} onChange={(e) => setRole(e.target.value)} className="field !w-auto" aria-label="Role">
+              <option value="">All roles</option>
+              {[...new Set(result.jobs.map((j) => j.role))].map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
             <label className="flex items-center gap-2 text-[13px] text-muted">
               <input
                 type="checkbox"

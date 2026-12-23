@@ -66,6 +66,9 @@ export function App() {
   const [isXYZModalOpen, setIsXYZModalOpen] = useState(false);
   const [isInputsCollapsed, setIsInputsCollapsed] = useState(false);
 
+  // Shown when a request fails or only a basic result is available
+  const [message, setMessage] = useState('');
+
   // Results State
   const [scoreData, setScoreData] = useState<any | null>(null);
   const [rewriteData, setRewriteData] = useState<any | null>(null);
@@ -125,6 +128,7 @@ export function App() {
       ]);
       setRewriteData(rewrite);
       setLettersData(letters);
+      setMessage(rewrite.notice || letters.notice || '');
       setPreparing(null);
     } catch (err) {
       console.error('Prepare application error:', err);
@@ -175,6 +179,7 @@ export function App() {
   const handleScoreResume = async () => {
     if (!resumeText.trim()) return;
     setIsScoringLoading(true);
+    setMessage('');
     setActiveTab('scorer');
 
     try {
@@ -192,8 +197,10 @@ export function App() {
       if (!response.ok) throw new Error('Scoring failed.');
       const data = await response.json();
       setScoreData(data);
+      setMessage(data.notice || '');
     } catch (err) {
       console.error('Scoring error:', err);
+      setMessage('Scoring didn’t finish. Try again.');
     } finally {
       setIsScoringLoading(false);
     }
@@ -203,6 +210,7 @@ export function App() {
   const handleRewriteResume = async () => {
     if (!resumeText.trim()) return;
     setIsRewritingLoading(true);
+    setMessage('');
     setActiveTab('rewriter');
 
     try {
@@ -220,8 +228,10 @@ export function App() {
       if (!response.ok) throw new Error('Rewriting failed.');
       const data = await response.json();
       setRewriteData(data);
+      setMessage(data.notice || '');
     } catch (err) {
       console.error('Rewrite error:', err);
+      setMessage('Tailoring didn’t finish. Try again.');
     } finally {
       setIsRewritingLoading(false);
     }
@@ -231,6 +241,7 @@ export function App() {
   const handleGenerateLetters = async (options: any = {}) => {
     if (!resumeText.trim()) return;
     setIsLettersLoading(true);
+    setMessage('');
     setActiveTab('letters');
 
     try {
@@ -249,8 +260,10 @@ export function App() {
       if (!response.ok) throw new Error('Letters generation failed.');
       const data = await response.json();
       setLettersData(data);
+      setMessage(data.notice || '');
     } catch (err) {
       console.error('Letters error:', err);
+      setMessage('The letters weren’t written. Try again.');
     } finally {
       setIsLettersLoading(false);
     }
@@ -417,6 +430,12 @@ export function App() {
               )}
             </div>
           </section>
+        )}
+
+        {message && activeTab !== 'humanizer' && (
+          <p role="alert" className="panel px-5 py-3 text-[13.5px] text-warn">
+            {message}
+          </p>
         )}
 
         {activeTab === 'scorer' && <ResumeScorerTab scoreData={scoreData} isLoading={isScoringLoading} />}

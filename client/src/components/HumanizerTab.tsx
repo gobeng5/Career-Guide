@@ -72,7 +72,7 @@ export const HumanizerTab = () => {
     setError(null);
 
     const apiKey = localStorage.getItem('deepseek_api_key') || '';
-    const model = localStorage.getItem('deepseek_model') || 'deepseek-chat';
+    const model = localStorage.getItem('deepseek_model') || 'deepseek-v4-flash';
 
     try {
       const response = await fetch('/api/humanize', {
@@ -91,6 +91,7 @@ export const HumanizerTab = () => {
       if (!response.ok) throw new Error('Humanization failed.');
       const data = await response.json();
       setResult(data);
+      setError(data.notice || null);
     } catch (err) {
       console.error('Humanize error:', err);
       setError('The rewrite didn’t finish. Try again in a moment.');

@@ -37,7 +37,7 @@ const firstEmail = (text: string) =>
   text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? '';
 
 // Generated letters sometimes carry template placeholders such as "[Target Role]"
-const PLACEHOLDER_RE = /\[(?:[A-Z][\w .&/-]{2,40})\]/;
+const PLACEHOLDER_RE = /\[[^\][\n]{2,200}\](?!\()/;
 const real = (value?: string) => (value && !/^\s*\[.*\]\s*$/.test(value) ? value.trim() : '');
 
 const looksLikeName = (line: string) =>
@@ -198,7 +198,7 @@ export const ApplyTab = ({
   ];
   const recipients = parseRecipients(to);
   const canSend =
-    !!session && recipients.valid.length > 0 && recipients.invalid.length === 0 && !!subject.trim() && !!body.trim();
+    !!session && withPlaceholders.length === 0 && recipients.valid.length > 0 && recipients.invalid.length === 0 && !!subject.trim() && !!body.trim();
 
   const handleConnect = async () => {
     setIsConnecting(true);
@@ -549,7 +549,7 @@ export const ApplyTab = ({
           ) : withPlaceholders.length > 0 ? (
             <p className="text-[13px] text-warn mr-auto max-w-[60ch]">
               {withPlaceholders.join(' and ').replace(/^t/, 'T')} still {withPlaceholders.length > 1 ? 'contain' : 'contains'} placeholders
-              like [Target Role]. Fill them in, or rewrite the letters with the job title and company set.
+              in [square brackets]. Replace them with your own details before sending.
             </p>
           ) : (
             <p className="text-[13px] text-muted mr-auto">

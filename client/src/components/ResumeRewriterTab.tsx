@@ -105,9 +105,11 @@ export const ResumeRewriterTab = ({ rewriteData, isLoading, hasJobDescription }:
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
           <div>
             <p className="text-[13px] text-muted">Tailored for</p>
-            <h2 className="text-lg font-semibold text-ink mt-0.5">{rewriteData.targetRole}</h2>
+            <h2 className="text-lg font-semibold text-ink mt-0.5">{rewriteData.targetRole || 'Your resume'}</h2>
             <p className="text-[13.5px] text-muted mt-1.5">
-              {metrics.totalBulletsRewritten} bullets rewritten to state the result, the number and the method.
+              {metrics.totalBulletsRewritten
+                ? `${metrics.totalBulletsRewritten} bullets rewritten to state the result, the number and the method.`
+                : 'Your wording is unchanged.'}
             </p>
           </div>
           <dl className="flex gap-8 shrink-0">

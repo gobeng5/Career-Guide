@@ -252,6 +252,14 @@ export const ResumeScorerTab = ({ scoreData, isLoading }: ResumeScorerTabProps) 
                     ))}
                   </ul>
 
+                  {!bullet.rewrite && bullet.missing?.length > 0 && (
+                    <ul className="mt-2 text-[13px] text-muted list-disc pl-5">
+                      {bullet.missing.map((m) => (
+                        <li key={m}>{m}</li>
+                      ))}
+                    </ul>
+                  )}
+
                   {bullet.rewrite && (
                     <div className="mt-3.5 rounded-md bg-sunken border border-line p-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                       <div>

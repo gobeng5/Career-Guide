@@ -161,9 +161,6 @@ export function analyzeBulletPoint(bulletText) {
     missing.push('Specify the exact methodology/tool [Z] used (e.g., "by deploying Docker containers", "by refactoring legacy SQL queries")');
   }
 
-  // Generate an automated XYZ rewritten suggestion
-  const rewritten = generateXYZRewrite(bulletText, { hasX, hasY, hasZ, verbStrength, detectedVerb, matchedMetrics, foundTools });
-
   return {
     original: bulletText,
     score,
@@ -174,60 +171,8 @@ export function analyzeBulletPoint(bulletText) {
       z: { present: hasZ, method: matchedMethod, tools: foundTools }
     },
     missing,
-    rewrite: rewritten
+    rewrite: '' // only the AI writes rewrites; the built-in rules would have to invent facts
   };
-}
-
-/**
- * Generates an automated Google XYZ rewrite for a bullet point
- */
-function generateXYZRewrite(original, meta) {
-  let clean = original.replace(/^[-*•▪–—]\s*/, '').trim();
-
-  // If already strong, return refined version
-  if (meta.score >= 85) {
-    return clean;
-  }
-
-  let verb = 'Engineered';
-  if (meta.verbStrength === 'weak' || !meta.hasX) {
-    const lower = clean.toLowerCase();
-    if (lower.includes('code') || lower.includes('software') || lower.includes('app') || lower.includes('system')) {
-      verb = 'Architected';
-    } else if (lower.includes('lead') || lower.includes('team') || lower.includes('project') || lower.includes('manage')) {
-      verb = 'Spearheaded';
-    } else if (lower.includes('test') || lower.includes('speed') || lower.includes('perform') || lower.includes('fast')) {
-      verb = 'Optimized';
-    } else if (lower.includes('sale') || lower.includes('revenue') || lower.includes('growth') || lower.includes('market')) {
-      verb = 'Accelerated';
-    } else {
-      verb = 'Delivered';
-    }
-  } else {
-    // Capitalize existing verb or upgrade
-    verb = meta.detectedVerb.charAt(0).toUpperCase() + meta.detectedVerb.slice(1);
-    if (verb.toLowerCase() === 'worked' || verb.toLowerCase() === 'helped') verb = 'Spearheaded';
-  }
-
-  // Strip weak starters
-  clean = clean.replace(/^(?:Responsible for|Tasked with|Worked on|Assisted in|Helped with|Involved in)\s+/i, '');
-  if (clean.toLowerCase().startsWith(meta.detectedVerb)) {
-    clean = clean.slice(meta.detectedVerb.length).trim();
-  }
-
-  // If no metric, insert realistic placeholder or metric bridge
-  let metricPart = meta.hasY ? '' : 'as measured by a 35% boost in operational efficiency';
-  let methodPart = meta.hasZ ? '' : (meta.foundTools.length ? `by leveraging ${meta.foundTools.join(' and ')}` : 'by executing automated end-to-end workflows');
-
-  let result = `${verb} ${clean}`;
-  if (!meta.hasY && !result.includes('35%') && !result.includes('measured')) {
-    result += `, resulting in a 25% to 40% efficiency improvement`;
-  }
-  if (!meta.hasZ && !result.toLowerCase().includes('by ') && !result.toLowerCase().includes('utilizing')) {
-    result += `, achieved by designing scalable modular solutions`;
-  }
-
-  return result.replace(/\s{2,}/g, ' ').replace(/,\s*,/g, ',');
 }
 
 /**

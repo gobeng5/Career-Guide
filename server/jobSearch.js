@@ -96,16 +96,16 @@ export async function buildSearchProfile(resumeText, apiKey, model) {
           role: 'system',
           content: `You turn a resume into a job search profile. Output strictly valid JSON:
 {"titles": [string], "skills": [string], "seniority": "entry" | "mid" | "senior" | ""}
-- titles: 2-3 short, common job titles this person should search for (e.g. "Data Analyst"), most suitable first. Use standard titles job boards use, 1-4 words each.
-- skills: up to 12 concrete skills, tools or qualifications actually present in the resume, as written there.
+- titles: 4-6 short, standard job board titles (1-4 words each) this person could realistically be hired for, most suitable first. Cover DIFFERENT kinds of work supported by their jobs, education, volunteering and transferable skills (for example administration, customer service, teaching, sales). Do not give several variations of one field.
+- skills: up to 20 concrete skills, tools or qualifications actually present in the resume, as written there.
 - Use only what the resume supports.`
         },
         { role: 'user', content: resumeText.slice(0, 12000) }
       ]
     });
     const profile = JSON.parse(response.content);
-    const titles = (profile.titles || []).filter((t) => typeof t === 'string' && t.trim()).slice(0, 3);
-    const skills = (profile.skills || []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 12);
+    const titles = (profile.titles || []).filter((t) => typeof t === 'string' && t.trim()).slice(0, 6);
+    const skills = (profile.skills || []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 20);
     return titles.length ? { titles, skills: skills.length ? skills : fallback.skills, seniority: profile.seniority || '' } : fallback;
   } catch (err) {
     console.warn('[Jobs] Profile fallback:', err.message);
@@ -137,7 +137,7 @@ async function fromHimalayas(titles, countryCode, includeRemote) {
   const countryName = COUNTRIES[countryCode]?.name;
   // Generous limits (60/min), so search the top two titles
   const pages = await Promise.all(
-    titles.slice(0, 2).map((q) => {
+    titles.slice(0, 6).map((q) => {
       const params = new URLSearchParams({ q });
       if (countryCode) params.set('country', countryCode);
       else params.set('worldwide', 'true');
@@ -162,9 +162,9 @@ async function fromHimalayas(titles, countryCode, includeRemote) {
   }));
 }
 
-async function fromRemotive(query, country, includeRemote) {
+async function fromRemotive(country, includeRemote) {
   if (!includeRemote) return [];
-  const data = await getJson(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(query)}&limit=50`);
+  const data = await getJson(`https://remotive.com/api/remote-jobs`);
   return (data.jobs || [])
     .filter((j) => locationAllows(j.candidate_required_location, country, true))
     .map((j) => ({
@@ -237,6 +237,64 @@ async function fromArbeitnow(country, includeRemote) {
     }));
 }
 
+// Both boards allow reuse of their feeds with credit and a link back.
+async function getText(url) {
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.text();
+  cache.set(url, { at: Date.now(), data });
+  return data;
+}
+
+const isoDate = (value) => (Number.isNaN(Date.parse(value)) ? null : new Date(value).toISOString());
+
+async function fromWeWorkRemotely(country, includeRemote) {
+  if (!includeRemote) return [];
+  const xml = await getText('https://weworkremotely.com/remote-jobs.rss');
+  return xml.split('<item>').slice(1).map((item) => {
+    const raw = (tag) =>
+      (item.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
+    // Titles read "Company: Role"
+    const heading = toText(raw('title'));
+    const at = heading.indexOf(': ');
+    const link = raw('link');
+    const region = toText(raw('region'));
+    return {
+      id: `wwr:${link}`,
+      title: at > 0 ? heading.slice(at + 2) : heading,
+      company: at > 0 ? heading.slice(0, at) : '',
+      region,
+      location: `Remote: ${region || 'worldwide'}`,
+      remote: true,
+      url: link,
+      source: 'We Work Remotely',
+      postedAt: isoDate(raw('pubDate')),
+      // The description is HTML escaped inside XML, so it takes two passes
+      description: toText(toText(raw('description')))
+    };
+  }).filter((j) => locationAllows(j.region, country, true));
+}
+
+async function fromWorkingNomads(country, includeRemote) {
+  if (!includeRemote) return [];
+  const data = await getJson('https://www.workingnomads.com/api/exposed_jobs/');
+  return (Array.isArray(data) ? data : [])
+    .filter((j) => locationAllows(j.location, country, true))
+    .map((j) => ({
+      id: `workingnomads:${j.url}`,
+      title: j.title,
+      company: j.company_name,
+      location: `Remote: ${j.location || 'worldwide'}`,
+      remote: true,
+      url: j.url,
+      source: 'Working Nomads',
+      postedAt: isoDate(j.pub_date),
+      description: toText(j.description)
+    }));
+}
+
 // On-site jobs in a country. Needs a free Careerjet publisher key, and Careerjet
 // requires the searching user's IP address and browser user agent.
 async function fromCareerjet(query, countryCode, user) {
@@ -292,7 +350,30 @@ function scoreJob(job, profile) {
   const freshness = Math.max(0, 1 - ageDays / 60);
 
   const match = Math.round(100 * (0.5 * titleScore + 0.4 * skillScore + 0.1 * freshness));
-  return { match, matchedSkills };
+  // The role this opening fits best: most of the title's words, if any
+  const overlap = (t) => [...words(t)].filter((w) => jobTitleWords.has(w)).length / (words(t).size || 1);
+  const best = [...profile.titles].sort((a, b) => overlap(b) - overlap(a))[0];
+  const role = best && overlap(best) > 0 ? best : 'Other';
+
+  return { match, matchedSkills, role };
+}
+
+// Runs one search per term; the source only counts as down if every search fails
+async function searchEach(terms, run) {
+  const results = await Promise.allSettled([...new Set(terms)].map(run));
+  const ok = results.filter((r) => r.status === 'fulfilled');
+  if (!ok.length) throw results[0].reason;
+  return ok.flatMap((r) => r.value);
+}
+
+// Takes each role's best openings in turn, so one field can't crowd out the others
+function mixRoles(jobs, limit) {
+  const groups = Object.values(Object.groupBy(jobs, (j) => j.role));
+  const picked = [];
+  for (let i = 0; picked.length < Math.min(limit, jobs.length); i++) {
+    for (const group of groups) if (group[i] && picked.length < limit) picked.push(group[i]);
+  }
+  return picked.sort((a, b) => b.match - a.match);
 }
 
 // --- Entry point ---
@@ -302,15 +383,17 @@ export async function findJobs({ resumeText, countryCode, includeRemote = true, 
   const country = code ? COUNTRIES[code] : null;
   const profile = await buildSearchProfile(resumeText, apiKey, model);
   const query = profile.titles[0] || profile.skills.slice(0, 2).join(' ') || 'analyst';
-  const titleTail = query.split(/\s+/).pop();
+  const titles = profile.titles.length ? profile.titles : [query];
 
   const sources = [
-    ['Careerjet', () => fromCareerjet(query, code, user)],
-    ['Himalayas', () => fromHimalayas(profile.titles.length ? profile.titles : [query], code, includeRemote)],
-    ['Remotive', () => fromRemotive(query, country, includeRemote)],
-    ['Jobicy', () => fromJobicy(titleTail, country, includeRemote)],
+    ['Careerjet', () => searchEach(titles, (t) => fromCareerjet(t, code, user))],
+    ['Himalayas', () => fromHimalayas(titles, code, includeRemote)],
+    ['Remotive', () => fromRemotive(country, includeRemote)],
+    ['Jobicy', () => searchEach(titles.map((t) => t.split(/\s+/).pop()), (t) => fromJobicy(t, country, includeRemote))],
     ['Remote OK', () => fromRemoteOK(country, includeRemote)],
-    ['Arbeitnow', () => fromArbeitnow(country, includeRemote)]
+    ['Arbeitnow', () => fromArbeitnow(country, includeRemote)],
+    ['We Work Remotely', () => fromWeWorkRemotely(country, includeRemote)],
+    ['Working Nomads', () => fromWorkingNomads(country, includeRemote)]
   ];
 
   const settled = await Promise.allSettled(sources.map(([, run]) => run()));
@@ -322,7 +405,7 @@ export async function findJobs({ resumeText, countryCode, includeRemote = true, 
   settled.forEach((r, i) => r.status === 'rejected' && console.warn(`[Jobs] ${sources[i][0]} failed:`, r.reason?.message));
 
   const seen = new Set();
-  const jobs = settled
+  const ranked = settled
     .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
     .filter((job) => job.title && job.url)
     .filter((job) => {
@@ -333,8 +416,9 @@ export async function findJobs({ resumeText, countryCode, includeRemote = true, 
     })
     .map((job) => ({ ...job, ...scoreJob(job, profile) }))
     .filter((job) => job.match >= 40)
-    .sort((a, b) => b.match - a.match)
-    .slice(0, 40)
+    .sort((a, b) => b.match - a.match);
+
+  const jobs = mixRoles(ranked, 80)
     .map((job) => ({ ...job, excerpt: clip(job.description.replace(/\s+/g, ' '), 220), description: clip(job.description, 15000) }));
 
   return {
